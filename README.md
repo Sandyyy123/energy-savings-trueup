@@ -7,23 +7,24 @@ a lighting and HVAC controls retrofit plus an automatic capacitor bank.
 
 What it computes:
 
-- **Weather-normalized energy savings**: a degree-day baseline model (kWh/day ~ HDD/day + CDD/day, base 65 F) fitted on
+- **Weather-adjusted energy savings (avoided energy)**: a degree-day baseline model (kWh/day ~ HDD/day + CDD/day, base 65 F) fitted on
   12 baseline months, driven by reporting-period weather to give the adjusted baseline; avoided energy = adjusted
   baseline - actual use (IPMVP Option C, whole facility).
 - **Model quality**: R-squared, CV(RMSE) and NMBE as defined in ASHRAE Guideline 14.
 - **Savings uncertainty**: OLS prediction interval for the 12-month total (90% confidence), cross-checked with the
   Guideline 14 fractional savings uncertainty approximation.
 - **Power quality from 15-minute kW/kVAR data**: kVA = sqrt(kW^2 + kVAR^2), PF = kW/kVA, peak kW and kVA,
-  kVARh, lowest interval PF, before vs after the capacitor bank.
+  kVARh, lowest interval PF, before vs after, with the kVAR drop split into a capacitor part and a
+  lower-load part.
 - **Bill impact under an EXAMPLE tariff** ($0.11/kWh, $15/kW-month, billed kW raised by 0.90/PF below PF 0.90).
   A real study uses the site's own rate schedule.
 - A data check (completeness, duplicates, negative values, short-gap interpolation).
 
 References: IPMVP (EVO); FEMP M&V Guidelines: Measurement and Verification for Performance-Based Contracts,
 version 5.0 (US DOE, 2024); ASHRAE Guideline 14, Measurement of Energy, Demand, and Water Savings; NREL Uniform
-Methods Project, chapter 16 (whole-building retrofit with consumption data analysis).
+Methods Project (whole-building retrofit with consumption data analysis protocol).
 
-This is a statistical analysis. Where a report must carry a PE or CMVP signature, it is prepared so the
+This is a statistical analysis. Where a report must be signed by a PE or CMVP, it is prepared so the
 engineer of record can review and sign it.
 
 ## Run

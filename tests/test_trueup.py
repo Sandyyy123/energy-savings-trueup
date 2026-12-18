@@ -73,3 +73,12 @@ def test_report_builds_without_external_links(tmp_path):
     assert "http" not in text
     assert f"{s['savings']['avoided_kwh']:,.0f}" in text
     assert (tmp_path / "monthly_trueup.csv").exists()
+
+
+def test_kvar_split_adds_up():
+    iv = power.fill_gaps(simulate.interval_week())
+    before = power.period_metrics(iv[iv["period"] == "before"])
+    after = power.period_metrics(iv[iv["period"] == "after"])
+    sp = power.split_kvar_reduction(before, after)
+    assert sp["from_capacitor"] + sp["from_lower_load"] == pytest.approx(sp["total"])
+    assert sp["from_capacitor"] > 0 and sp["from_lower_load"] > 0

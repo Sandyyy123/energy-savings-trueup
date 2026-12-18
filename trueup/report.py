@@ -102,6 +102,9 @@ def build_html(billing: pd.DataFrame, model, sav: dict, check: dict, before: dic
         for a, b in zip(adj, act))
     xl = "".join(f"<div>{m:%b %y}</div>" for m in rep["month"])
     kvar_red = (1 - after["avg_kvar"] / before["avg_kvar"]) * 100
+    from trueup.power import split_kvar_reduction
+    split = split_kvar_reduction(before, after)
+    cap_pct = split["from_capacitor"] / split["total"] * 100
     kva_red = before["peak_kva"] - after["peak_kva"]
     energy_usd = sav["avoided_kwh"] * ENERGY_RATE
     cv_ok = model.cv_rmse < 20
@@ -113,16 +116,16 @@ def build_html(billing: pd.DataFrame, model, sav: dict, check: dict, before: dic
     b_iv, a_iv = iv[iv["period"] == "before"], iv[iv["period"] == "after"]
 
     savings_rows = [
-        ("Energy (12 months, weather-normalized)", f"{_f(sav['adjusted_baseline_kwh'])} kWh", f"{_f(sav['actual_kwh'])} kWh",
-         f"{_f(sav['avoided_kwh'])} kWh ({sav['savings_pct']:.1f}%)", f"${_f(energy_usd)}"),
+        ("Energy (12 months, weather-adjusted avoided energy)", f"{_f(sav['adjusted_baseline_kwh'])} kWh", f"{_f(sav['actual_kwh'])} kWh",
+         f"{_f(sav['avoided_kwh'])} kWh ({sav['savings_pct']:.1f}%)", f"${_f(energy_usd)}/year"),
         ("Peak demand (sample week)", f"{_f(before['peak_kw'])} kW", f"{_f(after['peak_kw'])} kW",
-         f"{_f(before['peak_kw'] - after['peak_kw'])} kW", f"${_f((before['peak_kw'] - after['peak_kw']) * DEMAND_RATE)}/month"),
+         f"{_f(before['peak_kw'] - after['peak_kw'])} kW", f"${_f((before['peak_kw'] - after['peak_kw']) * DEMAND_RATE)}/month (lower kW)"),
         ("Average reactive power", f"{_f(before['avg_kvar'])} kVAR", f"{_f(after['avg_kvar'])} kVAR",
          f"{_f(before['avg_kvar'] - after['avg_kvar'])} kVAR ({kvar_red:.0f}%)", "-"),
         ("Peak apparent power", f"{_f(before['peak_kva'])} kVA", f"{_f(after['peak_kva'])} kVA", f"{_f(kva_red)} kVA", "-"),
         ("Power factor at peak", f"{before['pf_at_peak_kw']:.2f}", f"{after['pf_at_peak_kw']:.2f}",
-         f"+{after['pf_at_peak_kw'] - before['pf_at_peak_kw']:.2f}", f"${_f(demand['pf_penalty_usd_removed'])}/month"),
-        ("Billed demand (example PF clause)", f"{_f(demand['billed_kw_before'])} kW", f"{_f(demand['billed_kw_after'])} kW",
+         f"+{after['pf_at_peak_kw'] - before['pf_at_peak_kw']:.2f}", f"${_f(demand['pf_penalty_usd_removed'])}/month (PF charge removed)"),
+        ("Billed demand, total of the two rows above", f"{_f(demand['billed_kw_before'])} kW", f"{_f(demand['billed_kw_after'])} kW",
          f"{_f(demand['billed_kw_before'] - demand['billed_kw_after'])} kW", f"${_f(demand['monthly_saving_usd'])}/month"),
     ]
     srows = "".join(f"<tr><td>{a}</td><td class='r'>{b}</td><td class='r'>{c}</td><td class='r'>{d}</td><td class='r'>{e}</td></tr>"
@@ -154,7 +157,7 @@ def build_html(billing: pd.DataFrame, model, sav: dict, check: dict, before: dic
 <div class="stat"><b>{_f(sav['avoided_kwh'])}</b><small>kWh avoided in 12 months ({sav['savings_pct']:.1f}%)</small></div>
 <div class="stat"><b>&plusmn;{_f(sav['ci_half_width_kwh'])}</b><small>kWh uncertainty, 90% confidence</small></div>
 <div class="stat"><b>{before['pf_at_peak_kw']:.2f} &rarr; {after['pf_at_peak_kw']:.2f}</b><small>power factor at peak demand</small></div>
-<div class="stat"><b>{kvar_red:.0f}%</b><small>less reactive power (kVAR)</small></div>
+<div class="stat"><b>{kvar_red:.0f}%</b><small>less reactive power (kVAR), {cap_pct:.0f}% of it from the capacitor bank</small></div>
 </div></div></div>
 <div class="meta"><div><b>Tools</b>Python (pandas, NumPy, SciPy)</div><div><b>Data in</b>24 monthly bills, degree-days, 15-min kW/kVAR</div>
 <div><b>Deliverable</b>True-up report + calculation workbook</div><div><b>Analyst</b>Sandeep Grover, PhD</div></div>
@@ -166,15 +169,15 @@ def build_html(billing: pd.DataFrame, model, sav: dict, check: dict, before: dic
 <tr><td>Reporting ({rep['month'].min():%b %Y} - {rep['month'].max():%b %Y})</td><td class="r">{len(rep)}</td><td class="r">{_f(rep['kwh'].sum())}</td><td class="r">{_f(rep['hdd'].sum())}</td><td class="r">{_f(rep['cdd'].sum())}</td><td>{_status(12 - rep['kwh'].notna().sum())}</td></tr>
 </table>
 <table style="margin-top:14px"><tr><th>15-min interval data</th><th class="r">Records</th><th class="r">Missing</th><th class="r">Duplicates</th><th class="r">Negative kW</th><th>Status</th></tr>{crow}</table>
-<p class="note">The installation month is excluded from both periods. The reporting year had {_pct(rep['hdd'].sum(), base['hdd'].sum())} heating degree-days and {_pct(rep['cdd'].sum(), base['cdd'].sum())} cooling degree-days than the baseline year, so a raw bill-to-bill comparison ({_f(base['kwh'].sum() - rep['kwh'].sum())} kWh) would misstate the weather-normalized savings ({_f(sav['avoided_kwh'])} kWh).</p>
+<p class="note">The installation month is excluded from both periods. The reporting year had {_pct(rep['hdd'].sum(), base['hdd'].sum())} heating degree-days and {_pct(rep['cdd'].sum(), base['cdd'].sum())} cooling degree-days than the baseline year, so a raw bill-to-bill comparison ({_f(base['kwh'].sum() - rep['kwh'].sum())} kWh) would misstate the weather-adjusted savings ({_f(sav['avoided_kwh'])} kWh).</p>
 </div></section>
 
 <section><div class="sh"><div class="num">2</div><h2>Baseline model and fit statistics</h2></div><div class="card">
 <div class="eq">kWh/day = {c[0]:,.1f} + {c[1]:.2f} &times; HDD/day + {c[2]:.2f} &times; CDD/day &nbsp;&nbsp;(base 65&deg;F, OLS, n = {model.n})</div>
 <table><tr><th>Statistic</th><th class="r">Value</th><th>Screening target</th><th>Result</th></tr>
-<tr><td>R&sup2;</td><td class="r">{model.r2:.2f}</td><td>Weather explains most of the variation</td><td><span class="badge {'ok' if model.r2 >= 0.75 else 'warn'}">{'Pass' if model.r2 >= 0.75 else 'Review'}</span></td></tr>
-<tr><td>CV(RMSE), monthly</td><td class="r">{model.cv_rmse:.1f}%</td><td>Below 20% (ASHRAE Guideline 14, monthly data)</td><td><span class="badge {'ok' if cv_ok else 'warn'}">{'Pass' if cv_ok else 'Review'}</span></td></tr>
-<tr><td>NMBE</td><td class="r">{model.nmbe:+.2f}%</td><td>Close to zero (unbiased)</td><td><span class="badge {'ok' if abs(model.nmbe) < 0.5 else 'warn'}">{'Pass' if abs(model.nmbe) < 0.5 else 'Review'}</span></td></tr>
+<tr><td>R&sup2; (on average daily kWh)</td><td class="r">{model.r2:.2f}</td><td>Weather explains most of the variation</td><td><span class="badge {'ok' if model.r2 >= 0.75 else 'warn'}">{'Pass' if model.r2 >= 0.75 else 'Review'}</span></td></tr>
+<tr><td>CV(RMSE), monthly</td><td class="r">{model.cv_rmse:.1f}%</td><td>Below 20% (conservative screen within ASHRAE Guideline 14 limits)</td><td><span class="badge {'ok' if cv_ok else 'warn'}">{'Pass' if cv_ok else 'Review'}</span></td></tr>
+<tr><td>NMBE</td><td class="r">{model.nmbe:+.2f}%</td><td>Close to zero (internal screen: within &plusmn;0.5%)</td><td><span class="badge {'ok' if abs(model.nmbe) < 0.5 else 'warn'}">{'Pass' if abs(model.nmbe) < 0.5 else 'Review'}</span></td></tr>
 <tr><td>Savings uncertainty at 68% confidence</td><td class="r">&plusmn;{unc68_pct:.1f}% of savings</td><td>Below 50% of savings (ASHRAE Guideline 14)</td><td><span class="badge {'ok' if unc68_pct < 50 else 'warn'}">{'Pass' if unc68_pct < 50 else 'Review'}</span></td></tr>
 </table>
 <p class="note">Uncertainty comes from the regression prediction interval for the 12-month total (parameter uncertainty plus monthly scatter). The Guideline 14 fractional savings uncertainty approximation gives &plusmn;{sav['g14_fsu_pct']:.1f}% at 90% confidence, in line with the &plusmn;{sav['relative_precision_pct']:.1f}% above.</p>
@@ -190,7 +193,7 @@ def build_html(billing: pd.DataFrame, model, sav: dict, check: dict, before: dic
 <div class="legend"><span><i style="background:#a29bfe"></i>Adjusted baseline (what the site would have used, reporting-period weather)</span><span><i style="background:#00cec9"></i>Actual metered kWh</span></div>
 </div></section>
 
-<section><div class="sh"><div class="num">5</div><h2>Power factor and kVA, before vs after the capacitor bank</h2></div>
+<section><div class="sh"><div class="num">5</div><h2>Power factor and kVA, before vs after (retrofit + capacitor bank)</h2></div>
 <div class="grid2"><div class="card">{pf_hbars}
 </div>
 <div class="card"><table><tr><th>Interval result</th><th class="r">Before</th><th class="r">After</th></tr>
@@ -199,10 +202,10 @@ def build_html(billing: pd.DataFrame, model, sav: dict, check: dict, before: dic
 <tr><td>Peak kW</td><td class="r">{_f(before['peak_kw'])}</td><td class="r">{_f(after['peak_kw'])}</td></tr>
 <tr><td>Peak kVA</td><td class="r">{_f(before['peak_kva'])}</td><td class="r">{_f(after['peak_kva'])}</td></tr>
 <tr><td>Lowest 15-min PF</td><td class="r">{before['pf_min']:.2f}</td><td class="r">{after['pf_min']:.2f}</td></tr></table>
-<p class="note">kVA = &radic;(kW&sup2; + kVAR&sup2;), PF = kW / kVA. The lowest PF after correction occurs at light night load, when the reactive load is below one 50 kVAR stage.</p></div></div>
+<p class="note">kVA = &radic;(kW&sup2; + kVAR&sup2;), PF = kW / kVA. The lowest PF after correction occurs at light night load, when the kVAR above the 0.95 target is less than one 50 kVAR stage, so no stage switches in.</p></div></div>
 <div class="card" style="margin-top:16px"><div style="font-size:13px;color:#9a9ab0;margin-bottom:6px">kVA on a typical weekday (Wednesday, 15-min intervals)</div>{_svg_day(b_iv, a_iv)}
 <div class="legend"><span><i style="background:#e17055"></i>Before</span><span><i style="background:#00cec9"></i>After (retrofit + capacitor bank)</span></div></div>
-<div class="rec" style="margin-top:16px"><b>Reactive power is down {kvar_red:.0f}% and peak kVA by {_f(kva_red)} kVA.</b>Under a kVA- or PF-adjusted demand tariff this is a direct bill saving; it also frees transformer and feeder capacity.</div>
+<div class="rec" style="margin-top:16px"><b>Reactive power is down {kvar_red:.0f}% ({_f(split["total"])} kVAR) and peak kVA by {_f(kva_red)} kVA.</b>The retrofit lowered kW, which lowers kVAR too. Holding the before-period kVAR/kW ratio, the site would have drawn about {_f(split["kvar_without_capacitor"])} kVAR with no capacitor bank, so about {_f(split["from_capacitor"])} kVAR of the drop comes from the bank and {_f(split["from_lower_load"])} kVAR from the lower load. Under a kVA- or PF-adjusted demand tariff this is a direct bill saving; it also frees transformer and feeder capacity.</div>
 <div class="rec o"><b>kWh from the capacitor bank itself is small.</b>Power factor correction mainly lowers kVAR, kVA and any PF charge. Any loss reduction on the site's own wiring is minor and is not counted as kWh savings here.</div>
 </section>
 
@@ -210,7 +213,7 @@ def build_html(billing: pd.DataFrame, model, sav: dict, check: dict, before: dic
 <ul class="check">
 <li>Savings are determined with an IPMVP-aligned approach (Option C, whole facility; Option B where a measure is metered on its own): avoided energy = adjusted baseline - reporting-period use.</li>
 <li>The baseline is a degree-day regression fitted on 12 months, then driven by reporting-period weather (routine adjustment). Non-routine changes (floor area, hours, new loads) are adjusted separately.</li>
-<li>Model quality and savings uncertainty follow ASHRAE Guideline 14 and the FEMP M&amp;V Guidelines (version 5.0); the NREL Uniform Methods Project chapter on whole-building data informs the approach.</li>
+<li>Model quality and savings uncertainty follow ASHRAE Guideline 14 and the FEMP M&amp;V Guidelines (version 5.0); the NREL Uniform Methods Project protocol for whole-building consumption data analysis informs the approach.</li>
 <li>kW, kVAR, kVA and power factor come from 15-minute interval data; demand savings are valued with the site's actual demand and PF clauses.</li>
 </ul></div></section>
 

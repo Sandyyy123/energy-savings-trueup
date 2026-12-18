@@ -44,6 +44,7 @@ def period_metrics(g: pd.DataFrame) -> dict:
     return {
         "kwh_week": float(kwh),
         "kvarh_week": float(kvarh),
+        "avg_kw": float(kw.mean()),
         "avg_kvar": float(kvar.mean()),
         "peak_kw": float(kw[i_peak]),
         "peak_kva": float(s.max()),
@@ -69,4 +70,20 @@ def example_demand_saving(before: dict, after: dict, rate_per_kw: float = 15.0) 
         "pf_penalty_kw_removed": pf_only,
         "pf_penalty_usd_removed": pf_only * rate_per_kw,
         "rate_per_kw": rate_per_kw,
+    }
+
+
+def split_kvar_reduction(before: dict, after: dict) -> dict:
+    """Split the drop in average kVAR into a load-reduction part and a capacitor part.
+
+    Without correction, kVAR tends to scale with kW. The before-period kVAR/kW ratio applied
+    to the after-period kW estimates the kVAR the site would have drawn with no capacitor bank.
+    """
+    ratio = before["avg_kvar"] / before["avg_kw"]
+    no_cap = after["avg_kw"] * ratio
+    return {
+        "total": before["avg_kvar"] - after["avg_kvar"],
+        "from_lower_load": before["avg_kvar"] - no_cap,
+        "from_capacitor": no_cap - after["avg_kvar"],
+        "kvar_without_capacitor": no_cap,
     }
